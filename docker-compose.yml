@@ -1,0 +1,20 @@
+services:  # The containers Docker Compose will run
+
+  db:  # Service name; Adminer's "Server" field uses this name
+    image: postgres:16  # Use the official PostgreSQL version 16 image
+    container_name: enterprise_simulator_db  # Fixed name for the container, instead of an automatic one
+    restart: unless-stopped  # Restart it after a crash or reboot, unless you stopped it yourself
+    environment:  # Settings the image reads the first time it creates the database
+      POSTGRES_USER: Jenniever  # Database username
+      POSTGRES_PASSWORD: "!Pass4sure"  # Database password; quoted because it starts with "!"
+      POSTGRES_DB: enterprise_simulator  # Name of the database to create
+    ports:
+      - "5432:5432"  # Computer port 5432 -> container port 5432, so your app connects via localhost:5432
+    volumes:
+      - postgres_data:/var/lib/postgresql/data  # Save the database files in the named volume below, so data survives restarts
+  adminer:  # Web tool for viewing the database
+    image: adminer  # Use the official Adminer image
+    ports:
+      - "8080:8080"  # Open Adminer at http://localhost:8080
+volumes:  # Named storage areas managed by Docker
+  postgres_data:  # The volume holding the database files; it persists until you delete it

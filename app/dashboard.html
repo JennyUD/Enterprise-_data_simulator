@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enterprise Data Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: light dark; --bg:#eef1f4; --panel:#fff; --ink:#17222d; --line:#cfd7df; --on:#0b6e6e; --off:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101a23; --panel:#182531; --ink:#e4ebf1; --line:#31424f; --on:#4cc3b5; --off:#ff8a80; } }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink); font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif; }
+  h1 { font-size:22px; margin:0 0 12px; }
+  h2 { font-size:16px; margin:0 0 8px; }
+  #status { padding:10px 14px; border-left:6px solid var(--off); background:var(--panel); font-weight:600; color:var(--off); }
+  #status.on { border-color:var(--on); color:var(--on); }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  button, select { font:inherit; padding:6px 14px; }
+  main { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr)); }
+  section { background:var(--panel); border:1px solid var(--line); padding:14px; height:65vh; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; vertical-align:top; padding:6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<h1>Enterprise Data Simulator</h1>
+<div id="status" role="status">Livestream disconnected</div>
+<div class="controls">
+  <button id="start">Start engine</button>
+  <button id="stop">Stop engine</button>
+  <label>Source <select id="source"></select></label>
+</div>
+<main>
+  <section><h2>Live stream</h2><table><thead><tr><th>Time</th><th>Source</th><th>Details</th></tr></thead><tbody id="live"></tbody></table></section>
+  <section><h2>Database, newest 20</h2><p id="dbNote"></p><table><thead><tr><th>Time</th><th>Source</th><th>Details</th></tr></thead><tbody id="db"></tbody></table></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);  // Shortcut: $("live") finds the page element with id="live"
+for (const s of ["all","erp","crm","finance","hr","cloud","files"]) $("source").add(new Option(s, s));  // Fill the Source dropdown with one option per source
+let stream, streamOpen = false;  // stream holds the live connection; streamOpen records whether it's working
+
+function row(e) {  // Turns one event into a table row
+  const tr = document.createElement("tr");  // Create an empty row
+  const details = e.event_type + ": " + Object.entries(e.payload).map(([k, v]) => k + " " + v).join(", ");  // Build text like "order.created: product Laptop, quantity 3"
+  for (const text of [new Date(e.created_at).toLocaleTimeString(), e.source, details])  // Three cells: time, source, details
+    tr.insertCell().textContent = text;  // Add a cell and set its text; textContent is safe against injected HTML
+  return tr;  // Give the finished row back
+}
+
+function connect() {  // Opens the live stream for the selected source
+  if (stream) stream.close();  // Close the previous connection, if any
+  streamOpen = false;  // Not connected until the browser confirms
+  $("live").replaceChildren();  // Clear the live table
+  stream = new EventSource("/stream/" + $("source").value);  // Open a server-sent events connection, e.g. /stream/erp
+  stream.onopen = () => streamOpen = true;  // The connection succeeded
+  stream.onerror = () => { streamOpen = false; showStatus(false); };  // The connection failed or dropped, so show "disconnected"
+  stream.onmessage = m => {  // Runs for every event the server sends
+    $("live").prepend(row(JSON.parse(m.data)));  // Convert the JSON text to an object, build a row and put it at the top
+    while ($("live").rows.length > 50) $("live").deleteRow(-1);  // Keep at most 50 rows by deleting from the bottom
+  };
+}
+
+function showStatus(running) {  // Updates the status banner; running says whether the engine is on
+  const on = running && streamOpen;  // "Connected" needs the engine running and the stream open
+  $("status").textContent = on ? "Livestream connected" : "Livestream disconnected";  // Set the banner text
+  $("status").className = on ? "on" : "";  // The "on" class changes the banner colour
+}
+
+async function refresh() {  // Updates the status and the database table; runs every 2 seconds
+  try {  // First job: ask whether the engine is running
+    const { running } = await (await fetch("/engine/status")).json();  // Request /engine/status, read the JSON and take its "running" value
+    showStatus(running);  // Update the banner
+  } catch { showStatus(false); }  // If the API can't be reached, show "disconnected"
+  try {  // Second job: load records from the database
+    const source = $("source").value;  // Remember which source is selected
+    const response = await fetch("/history/" + source + "?limit=20");  // Request the newest 20 records
+    if (!response.ok) throw new Error();  // Treat an HTTP error as a failure
+    const events = await response.json();  // Read the records as a list
+    if (source !== $("source").value) return;  // Skip if the user changed source while waiting, so old data isn't shown
+    $("db").replaceChildren(...events.map(row));  // Replace the table with one row per record
+    $("dbNote").textContent = events.length ? "" : "No records yet. Start the engine.";  // Show a hint if there are none
+  } catch { $("dbNote").textContent = "Can’t load records. Check that the API and database are running."; }  // Show an error message if loading failed
+}
+
+async function control(action) {  // Sends "start" or "stop" to the engine
+  try { await fetch("/engine/" + action, { method: "POST" }); } catch {}  // POST to /engine/start or /engine/stop, ignoring network errors
+  refresh();  // Update the page straight away
+}
+$("start").onclick = () => control("start");  // Start button: start the engine
+$("stop").onclick = () => control("stop");  // Stop button: stop the engine
+$("source").onchange = () => { connect(); refresh(); };  // Changing the dropdown reopens the stream and reloads the records
+connect();  // Open the stream when the page loads
+refresh();  // Load the status and records when the page loads
+setInterval(refresh, 2000);  // Repeat refresh every 2000 milliseconds
+</script>
+</body>
+</html>

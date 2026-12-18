@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",  // Version of the launch.json format; leave it as it is
+    "configurations": [  // List of debug setups; each one appears in the Run and Debug dropdown
+        {
+            "name": "Debug API",  // Name shown in the dropdown
+            "type": "debugpy",  // Use the Python debugger (debugpy)
+            "request": "launch",  // VS Code starts the program itself; "attach" would connect to one already running
+            "module": "uvicorn",  // Run uvicorn as a module, like "python -m uvicorn"
+            "args": ["app.main:app", "--timeout-graceful-shutdown", "2"],  // Arguments passed to uvicorn: the app is "app" in app/main.py, and the server stops within 2 seconds on shutdown
+            "cwd": "${workspaceFolder}"  // Run from the project root so "from app..." imports work
+        }
+    ]
+}

@@ -1,0 +1,15 @@
+# Secrets: database password and API keys
+.env
+
+# Python environments
+venv/
+.venv/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.vscode/settings.json
+.DS_Store
+Thumbs.db
